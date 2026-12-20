@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Django
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+*.log
+
+# Environment variables and secrets
+.env
+.env.local
+.env.*.local
+
+# Raw datasets (large external files)
+data/raw/*
+!data/raw/.gitkeep
+
+# Retraining-only model artifacts (never loaded when serving)
+*.pkl
+demo_model/tfidf_vectorizer.pkl
+demo_model/svd_model.pkl
+models/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

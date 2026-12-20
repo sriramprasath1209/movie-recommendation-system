@@ -1,0 +1,11 @@
+{
+  "movie_count": 600,
+  "top_k": 50,
+  "svd_components": 500,
+  "min_votes_tier": "high",
+  "min_votes": 500,
+  "max_features": 15000,
+  "chunk_size": 1024,
+  "dataset_label": "combined_tmdb_600",
+  "built_at": "2026-12-20T14:20:21.629341+00:00"
+}

@@ -1,0 +1,72 @@
+{% load static %}
+<section class="results-section" aria-label="Recommendation results">
+  <div class="summary-card">
+    <p class="eyebrow">BECAUSE YOU SEARCHED</p>
+    <h1 class="summary-title">
+      Movies like <span class="accent-text">{{ result.matched_title }}</span>{% if result.query_movie.year %} <span class="summary-year">({{ result.query_movie.year }})</span>{% endif %}
+    </h1>
+
+    <div class="summary-meta">
+      {% if result.query_movie.rating > 0 %}
+        <span class="meta-item">
+          <svg class="icon-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+          {{ result.query_movie.rating|floatformat:1 }}/10
+        </span>
+      {% endif %}
+      {% if result.query_movie.genres_display %}
+        {% if result.query_movie.rating > 0 %}<span class="meta-sep" aria-hidden="true">&middot;</span>{% endif %}
+        <span class="meta-item">
+          <svg class="meta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect>
+            <line x1="7" y1="2" x2="7" y2="22"></line>
+            <line x1="17" y1="2" x2="17" y2="22"></line>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+          </svg>
+          {{ result.query_movie.genres_display }}
+        </span>
+      {% endif %}
+      {% if result.query_movie.director_display %}
+        <span class="meta-sep" aria-hidden="true">&middot;</span>
+        <span class="meta-item">
+          Directed by {{ result.query_movie.director_display }}
+        </span>
+      {% endif %}
+      {% if result.query_movie.studios_display %}
+        <span class="meta-sep" aria-hidden="true">&middot;</span>
+        <span class="meta-item">
+          <svg class="meta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
+            <line x1="9" y1="22" x2="9" y2="16"></line>
+            <line x1="15" y1="22" x2="15" y2="16"></line>
+            <line x1="9" y1="16" x2="15" y2="16"></line>
+          </svg>
+          {{ result.query_movie.studios_display }}
+        </span>
+      {% endif %}
+    </div>
+
+    {% if result.match_type != "exact" %}
+      <div class="did-you-mean">
+        <span class="dym-label">Matched "{{ result.query }}" using {{ result.match_type }} matching.</span>
+        {% if result.did_you_mean %}
+          <span class="dym-label">Did you mean:</span>
+          <div class="chip-group">
+            {% for alt in result.did_you_mean %}
+              <a href="{% url 'recommender:home' %}?q={{ alt|urlencode }}" class="chip">{{ alt }}</a>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="results-toolbar">
+    <p class="results-count">Showing {{ result.count }} similar films</p>
+  </div>
+
+  <div class="movie-grid">
+    {% for movie in result.recommendations %}
+      {% include "recommender/partials/_movie_card.html" with movie=movie %}
+    {% endfor %}
+  </div>
+</section>

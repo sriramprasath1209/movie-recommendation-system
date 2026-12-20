@@ -1,0 +1,162 @@
+{% extends "recommender/base.html" %}
+{% load static %}
+
+{% block title %}{% if result %}Movies like {{ result.matched_title }} - {% endif %}Movie Recommendation System{% endblock %}
+
+{% block content %}
+{% if result %}
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="{% url 'recommender:home' %}" class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5V9H4V5.5Z" opacity="0.92"></path>
+          <path d="M7.5 4 6 9h2.2l1.5-5H7.5Zm5 0L11 9h2.2l1.5-5h-2.2Zm5 0L16 9h2.2l1.5-5H17.5Z" fill="#0d1726" opacity="0.5"></path>
+          <rect x="4" y="10.5" width="16" height="9.5" rx="2"></rect>
+          <circle cx="12" cy="15.25" r="1.4" fill="#0d1726" opacity="0.35"></circle>
+        </svg>
+        <span>Movie Recommendation System</span>
+      </a>
+      <a href="{% url 'recommender:home' %}" class="btn btn-primary btn-new-search">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="19" y1="12" x2="5" y2="12"></line>
+          <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+        New search
+      </a>
+    </div>
+  </header>
+
+  <main class="container results-page">
+    {% include "recommender/partials/_results.html" %}
+  </main>
+{% else %}
+  <main class="container hero-page">
+    <section class="hero">
+      <div class="hero-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none">
+          <g transform="rotate(-8 32 22)">
+            <rect x="10" y="10" width="44" height="12" rx="3" fill="#f1f5fb"/>
+            <path d="M18 10h6l-4 12h-6l4-12Zm13 0h6l-4 12h-6l4-12Zm13 0h6l-4 12h-6l4-12Z" fill="#172438"/>
+          </g>
+          <rect x="10" y="25" width="44" height="29" rx="5" fill="#e6eef9"/>
+          <path d="M10 25h44v6H10v-6Z" fill="#cbd8ec"/>
+          <rect x="16" y="36" width="14" height="3" rx="1.5" fill="#1c2c46" opacity="0.3"/>
+          <circle cx="44" cy="44" r="2.2" fill="#3b82f6"/>
+        </svg>
+      </div>
+
+      <h1 class="hero-title">Movie Recommendation<br>System</h1>
+      <p class="hero-subtitle">Find your next favourite film in one search</p>
+
+      <div id="loading-panel" class="loading-panel{% if model_status.status != 'loading' %} is-hidden{% endif %}" data-status="{{ model_status.status }}" aria-live="polite">
+        <div class="loading-header">
+          <span id="loading-message">{{ model_status.message|default:"Loading recommendation engine..." }}</span>
+          <span id="loading-percent">{{ model_status.progress|default:0 }}%</span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ model_status.progress|default:0 }}" id="loading-progressbar">
+          <div class="progress-fill" id="loading-fill" style="width: {{ model_status.progress|default:0 }}%;"></div>
+        </div>
+      </div>
+
+      <div id="model-error-banner" class="alert alert-error{% if model_status.status != 'error' %} is-hidden{% endif %}" role="alert">
+        <strong>Recommendation engine unavailable.</strong>
+        <span id="model-error-detail">{{ error_message|default:"Verify MODEL_DIR configuration and server logs." }}</span>
+      </div>
+
+      <form id="search-form" class="glass-search-form" method="post" action="{% url 'recommender:home' %}" novalidate>
+        {% csrf_token %}
+        <div class="combobox-wrapper glass-search-pill">
+          <label for="movie-input" class="sr-only">Search for a movie</label>
+          <svg class="search-leading-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7.5"></circle>
+            <line x1="20" y1="20" x2="16.4" y2="16.4"></line>
+          </svg>
+          <input
+            id="movie-input"
+            name="title"
+            type="text"
+            class="search-input-pill"
+            placeholder="Search for a movie..."
+            value="{{ query }}"
+            autocomplete="off"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            aria-controls="autocomplete-list"
+            aria-activedescendant=""
+            {% if model_status.status != "ready" %}disabled{% endif %}
+          >
+          <button id="search-submit" type="submit" class="btn-search-circle" aria-label="Get Recommendations"{% if model_status.status != "ready" %} disabled{% endif %}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+              <polyline points="13 6 19 12 13 18"></polyline>
+            </svg>
+          </button>
+          <ul id="autocomplete-list" class="autocomplete-list is-hidden" role="listbox" aria-label="Movie suggestions"></ul>
+        </div>
+      </form>
+
+      {% if error_message and error_code != "model_error" %}
+        <div id="search-error-alert" class="alert {% if error_code == 'model_loading' %}alert-info{% else %}alert-warning{% endif %}" data-error-query="{{ query }}" role="alert">
+          <p class="alert-text">{{ error_message }}</p>
+          {% if suggestions %}
+            <div class="did-you-mean">
+              <span class="dym-label">Did you mean:</span>
+              <div class="chip-group">
+                {% for suggestion in suggestions %}
+                  <a href="{% url 'recommender:home' %}?q={{ suggestion|urlencode }}" class="chip">{{ suggestion }}</a>
+                {% endfor %}
+              </div>
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
+
+      <div id="skeleton-grid" class="skeleton-grid is-hidden" aria-hidden="true">
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+      </div>
+
+      <div class="features-grid collections-grid" aria-label="Browse curated cinema collections">
+        <article class="feature-card collection-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+              <line x1="7" y1="4" x2="7" y2="20"></line>
+              <line x1="17" y1="4" x2="17" y2="20"></line>
+              <line x1="2" y1="12" x2="22" y2="12"></line>
+            </svg>
+          </div>
+          <h2 class="feature-title">South Indian Cinema</h2>
+          <p class="feature-desc">Tamil, Telugu, Malayalam, and Kannada highlights</p>
+        </article>
+
+        <article class="feature-card collection-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#fcd34d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <ellipse cx="12" cy="12" rx="9" ry="4"></ellipse>
+              <line x1="12" y1="3" x2="12" y2="21"></line>
+            </svg>
+          </div>
+          <h2 class="feature-title">Sci-Fi &amp; Thrillers</h2>
+          <p class="feature-desc">Mind-bending mysteries and modern epics</p>
+        </article>
+
+        <article class="feature-card collection-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#e2ecfc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z"></path>
+            </svg>
+          </div>
+          <h2 class="feature-title">Animation &amp; Classics</h2>
+          <p class="feature-desc">Acclaimed global cinema and timeless dramas</p>
+        </article>
+      </div>
+    </section>
+  </main>
+{% endif %}
+{% endblock %}

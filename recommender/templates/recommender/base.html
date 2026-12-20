@@ -1,0 +1,28 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Movie Recommendation System{% endblock %}</title>
+  <meta name="description" content="Content-based movie recommendation system powered by TF-IDF, TruncatedSVD, and cosine similarity.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'recommender/css/styles.css' %}">
+</head>
+<body class="theme-glass"
+      data-placeholder-poster="{% static 'recommender/img/placeholder-poster.svg' %}"
+      data-model-status-url="{% url 'recommender:api_model_status' %}"
+      data-search-url="{% url 'recommender:api_search' %}"
+      data-home-url="{% url 'recommender:home' %}">
+  <div class="scene-backdrop" aria-hidden="true" style="background-image: url('{% static 'recommender/img/cinema-bg.jpg' %}');"></div>
+  <div class="scene-overlay" aria-hidden="true"></div>
+
+  <div class="page-shell">
+    {% block content %}{% endblock %}
+  </div>
+
+  <script src="{% static 'recommender/js/app.js' %}" defer></script>
+</body>
+</html>

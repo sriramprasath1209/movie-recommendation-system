@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: movie-recommendation-system
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: gunicorn config.wsgi --workers 1 --threads 4 --bind 0.0.0.0:$PORT
+    healthCheckPath: /api/health/
+    envVars:
+      - key: DEBUG
+        value: "False"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ALLOWED_HOSTS
+        value: ".onrender.com"
+      - key: MODEL_DIR
+        value: "demo_model"
+      - key: PYTHON_VERSION
+        value: "3.12.8"

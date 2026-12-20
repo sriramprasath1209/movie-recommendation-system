@@ -1,0 +1,67 @@
+{% load static %}
+<article class="movie-card">
+  <div class="movie-media">
+    <img
+      src="{{ movie.poster_url }}"
+      alt="Poster for {{ movie.title }}"
+      class="movie-poster"
+      loading="lazy"
+      decoding="async"
+      onerror="this.onerror=null;this.src='{% static 'recommender/img/placeholder-poster.svg' %}';"
+    >
+    <span class="badge badge-rank" aria-label="Rank {{ movie.rank }}">{{ movie.rank }}</span>
+    <span class="badge badge-match" aria-label="{{ movie.similarity_int }} percent match">{{ movie.similarity_int }}% match</span>
+    {% if movie.rating > 0 %}
+      <span class="badge badge-rating" aria-label="Rating {{ movie.rating }} out of 10">
+        <svg class="icon-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        {{ movie.rating|floatformat:1 }}
+      </span>
+    {% endif %}
+  </div>
+
+  <div class="movie-body">
+    <h3 class="movie-title" title="{{ movie.title }}">{{ movie.title }}</h3>
+    <p class="movie-meta">
+      {% if movie.year %}{{ movie.year }}{% else %}N/A{% endif %}
+      {% if movie.vote_count > 0 %} &middot; {{ movie.vote_count|floatformat:0 }} votes{% elif movie.director_display %} &middot; {{ movie.director_display }}{% endif %}
+    </p>
+
+    {% if movie.genres %}
+      <div class="genre-list" aria-label="Genres">
+        {% for genre in movie.genres|slice:":3" %}
+          <span class="genre-pill">{{ genre }}</span>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if movie.overview %}
+      <p class="movie-overview">{{ movie.overview }}</p>
+    {% endif %}
+
+    <div class="similarity-meter" aria-label="Similarity score {{ movie.similarity|floatformat:1 }} percent">
+      <div class="similarity-label">
+        <span>Similarity</span>
+        <span>{{ movie.similarity|floatformat:1 }}%</span>
+      </div>
+      <div class="similarity-track">
+        <div class="similarity-fill" style="width: {{ movie.similarity_int }}%;"></div>
+      </div>
+    </div>
+
+    <div class="card-actions">
+      <a href="{{ movie.google_url }}" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        Google
+      </a>
+      <a href="{{ movie.imdb_url }}" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer">
+        <svg class="btn-icon icon-star" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+        </svg>
+        IMDb
+      </a>
+    </div>
+  </div>
+</article>

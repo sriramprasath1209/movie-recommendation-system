@@ -1,0 +1,143 @@
+{
+  "movie_count": 600,
+  "sample_size": 300,
+  "dataset_label": "combined_tmdb_600",
+  "precision_at_k": {
+    "5": 0.998,
+    "10": 0.9953,
+    "15": 0.9893
+  },
+  "mean_jaccard_genre_similarity": 0.6892,
+  "intra_list_diversity": 0.4163,
+  "catalog_coverage_at_15": 0.9967,
+  "sanity_checks": {
+    "Spirited Away": [
+      {
+        "title": "My Neighbor Totoro",
+        "year": 1988,
+        "score": 0.4668,
+        "genres": "Animation, Family, Fantasy"
+      },
+      {
+        "title": "Kiki's Delivery Service",
+        "year": 1989,
+        "score": 0.4508,
+        "genres": "Animation, Family, Fantasy"
+      },
+      {
+        "title": "Ponyo",
+        "year": 2008,
+        "score": 0.4084,
+        "genres": "Animation, Family, Fantasy"
+      },
+      {
+        "title": "The Secret World of Arrietty",
+        "year": 2010,
+        "score": 0.3764,
+        "genres": "Animation, Family, Fantasy"
+      },
+      {
+        "title": "Skyward Apprentice",
+        "year": 1993,
+        "score": 0.3733,
+        "genres": "Animation, Family, Fantasy"
+      }
+    ],
+    "Inception": [
+      {
+        "title": "Interstellar",
+        "year": 2014,
+        "score": 0.2737,
+        "genres": "Adventure, Drama, Science Fiction"
+      },
+      {
+        "title": "Terminator 2: Judgment Day",
+        "year": 1991,
+        "score": 0.2425,
+        "genres": "Action, Sci-Fi"
+      },
+      {
+        "title": "Lucia",
+        "year": 2013,
+        "score": 0.2334,
+        "genres": "Drama, Mystery, Sci-Fi, Thriller"
+      },
+      {
+        "title": "Tenet",
+        "year": 2020,
+        "score": 0.2317,
+        "genres": "Action, Thriller, Science Fiction"
+      },
+      {
+        "title": "The Matrix",
+        "year": 1999,
+        "score": 0.2273,
+        "genres": "Action, Science Fiction"
+      }
+    ],
+    "The Dark Knight": [
+      {
+        "title": "The Prestige",
+        "year": 2006,
+        "score": 0.2657,
+        "genres": "Drama, Mystery, Science Fiction, Thriller"
+      },
+      {
+        "title": "Oppenheimer",
+        "year": 2023,
+        "score": 0.2249,
+        "genres": "Drama, History, Thriller"
+      },
+      {
+        "title": "Thuppakki",
+        "year": 2012,
+        "score": 0.2235,
+        "genres": "Action, Crime, Thriller"
+      },
+      {
+        "title": "Billa",
+        "year": 2007,
+        "score": 0.2149,
+        "genres": "Action, Crime, Thriller"
+      },
+      {
+        "title": "Inception",
+        "year": 2010,
+        "score": 0.2108,
+        "genres": "Action, Science Fiction, Adventure, Thriller"
+      }
+    ],
+    "The Godfather": [
+      {
+        "title": "GoodFellas",
+        "year": 1990,
+        "score": 0.3479,
+        "genres": "Drama, Crime"
+      },
+      {
+        "title": "Underworld Ledger",
+        "year": 2015,
+        "score": 0.2043,
+        "genres": "Drama, Crime"
+      },
+      {
+        "title": "Joji",
+        "year": 2021,
+        "score": 0.1986,
+        "genres": "Crime, Drama, Thriller"
+      },
+      {
+        "title": "L\u00e9on: The Professional",
+        "year": 1994,
+        "score": 0.1958,
+        "genres": "Action, Crime, Drama"
+      },
+      {
+        "title": "False Testimony",
+        "year": 2016,
+        "score": 0.1925,
+        "genres": "Drama, Crime"
+      }
+    ]
+  }
+}
