@@ -199,7 +199,9 @@ movie-recommendation-system/
 │       ├── south_indian_movies_extra.csv  # 145 curated South Indian films
 │       └── combined_movies.csv     # 604 merged raw rows (600 after filtering)
 ├── docs/
-│   └── screenshots/                # Reserved for application screenshots
+│   └── screenshots/
+│       ├── home.jpg                # Home page and search interface screenshot
+│       └── results.jpg             # Recommendation results grid screenshot
 └── tests/
     ├── __init__.py
     ├── conftest.py
@@ -482,7 +484,13 @@ This application intentionally omits a traditional relational database in favour
 
 ## Screenshots and Visual Assets
 
-No rendered browser screenshots are currently committed in `docs/screenshots/`. Static visual assets included in the repository:
+### Home Page and Search Interface
+![Home page showing the glassmorphism search bar and three cinema collection cards](docs/screenshots/home.jpg)
+
+### Recommendation Results View
+![Recommendation results for Interstellar displaying match scores, metadata, and responsive 5-column card grid](docs/screenshots/results.jpg)
+
+Supporting static visual assets included in the repository:
 - `recommender/static/recommender/img/cinema-bg.jpg`: steel-blue glassmorphism backdrop image
 - `recommender/static/recommender/img/placeholder-poster.svg`: fallback poster rendered whenever `poster_path` is empty or fails to load
 
@@ -636,7 +644,7 @@ The following capabilities are **planned** and not yet implemented:
 - Add dense semantic embeddings (for example, sentence-transformers) alongside TF-IDF + SVD to capture deeper plot similarity.
 - Explore hybrid collaborative filtering using public rating datasets (such as MovieLens).
 - Add response caching (for example, in-memory LRU or Redis) for repeated popular queries under higher concurrency.
-- Add real browser UI screenshots to `docs/screenshots/` and a CI workflow running `pytest` and `ruff check .` on pull requests.
+- Add a CI workflow running `pytest` and `ruff check .` on pull requests.
 
 ---
 
