@@ -3,141 +3,223 @@
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Django](https://img.shields.io/badge/Django-6.1-092E20?style=flat-square&logo=django&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-1.10-F7931E?style=flat-square&logo=scikit-learn&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-1F6FEB?style=flat-square)
 
-A production-oriented, content-based **Movie Recommendation System** built with Django, scikit-learn, NLTK, NumPy, and PyArrow. Developed as the third project of the **CodSoft AI Virtual Internship**.
+A production-structured, stateless content-based movie recommendation web application built with Django, scikit-learn, NLTK, NumPy, and PyArrow. It decouples offline model training from online request serving through compact, memory-mapped nearest-neighbour artifacts and exposes both a server-rendered web interface and JSON API endpoints.
 
-![Application Screenshot](docs/screenshots/hero-placeholder.png)
+---
 
-> Live Demo: `[Add deployed Render / Heroku URL here]`
+## Table of Contents
 
-## Overview and Problem Statement
+- [Project Overview](#project-overview)
+- [Key Features](#key-features)
+- [System Architecture](#system-architecture)
+- [Technology Stack](#technology-stack)
+- [Project Directory Structure](#project-directory-structure)
+- [Installation and Setup](#installation-and-setup)
+- [Environment Configuration](#environment-configuration)
+- [Running the Application](#running-the-application)
+- [Application Workflow](#application-workflow)
+- [API Documentation](#api-documentation)
+- [Data Storage and Artifact Design](#data-storage-and-artifact-design)
+- [Screenshots and Visual Assets](#screenshots-and-visual-assets)
+- [Usage Instructions](#usage-instructions)
+- [Evaluation Metrics](#evaluation-metrics)
+- [Testing and Code Quality](#testing-and-code-quality)
+- [Deployment](#deployment)
+- [Security Considerations](#security-considerations)
+- [Future Enhancements](#future-enhancements)
+- [Contribution Guidelines](#contribution-guidelines)
+- [License](#license)
+- [Author](#author)
 
-With thousands of released films across genres, studios, and decades, finding titles aligned with a viewer's specific taste is time-consuming. Collaborative filtering systems also struggle with cold-start items that lack user interaction history.
+---
 
-This system solves that problem using **content-based filtering**: every film is represented mathematically from its metadata (genres, keywords, studios, countries, plot overview, and tagline), compressed into a dense latent vector space via TruncatedSVD, and indexed into precomputed cosine-similarity neighbour tables for instantaneous, memory-efficient web serving.
+## Project Overview
+
+Content-based recommendation solves the item cold-start problem by comparing descriptive metadata rather than relying on user interaction histories. This project transforms structured film metadata (genres, keywords, studios, countries, directors, cast, plot overview, and tagline) into unit-normalised latent vectors and precomputes exact top-50 cosine-similarity neighbours for each film.
+
+At runtime, the Django application operates without a relational database (`DATABASES = {}`). It loads the precomputed artifacts once per serving process on a background thread using read-only memory mapping (`mmap_mode="r"`), enabling fast startup, bounded RAM usage, and immediate search responsiveness on a fresh clone.
+
+The repository ships with a prebuilt `demo_model/` trained on a combined 600-movie sample catalog (`combined_tmdb_600`) spanning Hollywood, animation, international cinema, and 192 South Indian films (Tamil, Telugu, Malayalam, and Kannada). The offline pipeline is built to ingest full TMDB-shaped CSV exports for larger production catalogs.
+
+---
 
 ## Key Features
 
-- **Genuine ML Pipeline**: TF-IDF n-gram vectorisation, `TruncatedSVD` dimensionality reduction, L2 normalisation, and chunked cosine similarity nearest-neighbour search.
-- **Offline / Online Separation**: Heavy training runs offline in `training/train.py`; the web server loads only compact precomputed artifacts using read-only memory-mapped NumPy arrays (`mmap_mode="r"`).
-- **Thread-Safe Background Loading**: `MovieRecommender` loads once per serving process in a background daemon thread launched from `AppConfig.ready()` (guarded against Django's dev autoreloader).
-- **Forgiving Title Matching**: Ordered lookup (`exact` -> `prefix` via `bisect` -> `substring` -> `fuzzy` via `difflib.get_close_matches`) with "Did you mean" alternatives.
-- **Accessible Dark Interface**: Formal, emoji-free dark UI featuring debounced (250 ms) ARIA combobox autocomplete, keyboard navigation, cold-start model loading progress bar, responsive 5/3/2-column card grid, similarity percentage bars, SVG poster fallback, and external Google and IMDb links.
-- **Production-Ready Deployment**: Configured for Gunicorn (`--workers 1 --threads 4`), WhiteNoise compressed manifest static files, Docker, Render, and Heroku.
+### Implemented
+- **Five-Stage Offline Training Pipeline (`training/train.py`)**: Load with malformed-row skipping and centralised column aliasing, quality filtering (`status == "Released"`, non-null date, minimum-vote tier presets or `--include-unvoted`, case-insensitive title deduplication), stemmed text feature construction (2x genre weighting, entity normalisation, `Sci-Fi` canonicalisation, cached NLTK `SnowballStemmer`), vectorisation (`TfidfVectorizer` with `(1, 2)` n-grams and `sublinear_tf=True` followed by `TruncatedSVD` up to 500 components and L2 `Normalizer`), and chunked cosine top-50 neighbour extraction (1,024-row blocks using `np.argpartition`).
+- **Low-Memory Serving Engine (`recommender/engine.py`)**: Thread-safe `MovieRecommender` singleton loaded once per process in a daemon thread launched from `AppConfig.ready()` (guarded against Django's development autoreloader, management commands, and `pytest`). Neighbour matrices are opened with `np.load(..., mmap_mode="r")` and validated against `config.json`.
+- **Precision-Focused Title Matching (`recommender/matching.py`)**:
+  - Live autocomplete (`/api/search/`) returns only `exact`, `prefix` (`bisect` over sorted lowercase keys), and `substring` matches to prevent unrelated suggestions while typing.
+  - Query submission (`resolve`) applies `exact` -> `prefix` -> `substring` -> `fuzzy` (`difflib.get_close_matches`, cutoff `0.6`, rejecting weak false positives unless similarity is at least `0.75` or shares the first two characters).
+- **Dual HTML and JSON Interface (`recommender/views.py`)**: Serves HTML by default and JSON when `?format=json` or `Accept: application/json` is supplied. Returns structured error payloads (HTTP `400`, `404`, `500`, `503`) without exposing tracebacks.
+- **External Link Generation (`recommender/links.py`)**: Builds TMDB `w500` poster URLs (falling back to a local SVG placeholder when missing), Google search links, and direct IMDb title links (or IMDb search URLs when `imdb_id` is absent).
+- **Glassmorphism Web Interface**: Dark steel-blue frosted-glass UI built with Django templates, vanilla JavaScript, and custom CSS featuring a pill-shaped debounced (250 ms) ARIA combobox with keyboard navigation (`ArrowUp`, `ArrowDown`, `Enter`, `Escape`), automatic dismissal of stale not-found alerts when editing or clearing the query, cold-start loading progress bar, responsive 5/3/2-column card grid, similarity percentage bars, and three cinema collection cards (`South Indian Cinema`, `Sci-Fi & Thrillers`, `Animation & Classics`).
+- **Offline Evaluation Script (`training/evaluate.py`)**: Reports genre-overlap Precision@K (`K=5, 10, 15`), mean Jaccard genre similarity@15, intra-list diversity@15, catalog coverage@15, and qualitative top-5 sanity checks in `demo_model/eval.json`.
+- **Deployment Configurations**: Preconfigured for Gunicorn (`1 worker, 4 threads`), WhiteNoise compressed manifest static file serving, Docker (multi-stage non-root build), Render (`render.yaml`), and Heroku (`Procfile`, `runtime.txt`).
 
-## How It Works
+---
+
+## System Architecture
+
+The system enforces strict separation between offline artifact generation and online request serving. Retraining-only scikit-learn pickle files (`tfidf_vectorizer.pkl`, `svd_model.pkl`) are excluded from version control and are never imported or deserialised at serving time.
 
 ```mermaid
 flowchart LR
-    subgraph Offline["Offline Pipeline (training/train.py)"]
-        CSV["TMDB CSV"] --> Load["1. Load & Map Columns"]
-        Load --> Filter["2. Filter (Released, Min Votes, Dedup)"]
-        Filter --> Feat["3. Features (2x Genres, Multi-word Norm, Stem)"]
-        Feat --> Vec["4. TF-IDF (1,2-gram) -> SVD -> L2 Norm"]
-        Vec --> Nbr["5. Chunked Cosine Top-50 (1024-row blocks)"]
+    subgraph Offline["Offline Training Pipeline (training/train.py)"]
+        CSV["TMDB-Shaped CSV"] --> S1["1. Load & Alias Columns"]
+        S1 --> S2["2. Filter (Released, Votes, Dedup)"]
+        S2 --> S3["3. Features (2x Genres, Stemming)"]
+        S3 --> S4["4. TF-IDF (1,2) -> SVD (500) -> L2 Norm"]
+        S4 --> S5["5. Chunked Cosine Top-50 (1,024 rows)"]
     end
 
-    subgraph Artifacts["demo_model/ (MODEL_DIR)"]
-        PQ["movie_metadata.parquet"]
+    subgraph Artifacts["Model Directory (demo_model / MODEL_DIR)"]
+        PQ["movie_metadata.parquet (snappy)"]
         IDX["neighbors_idx.npy (int32)"]
         SCR["neighbors_scores.npy (float32)"]
         MAP["title_to_idx.json"]
         CFG["config.json"]
+        EVAL["eval.json"]
     end
 
     subgraph Online["Online Serving (Django + Gunicorn 1w/4t)"]
-        BG["AppConfig.ready() Thread"] --> Eng["MovieRecommender (mmap_mode='r')"]
-        Eng --> Match["Exact -> Prefix -> Substring -> Fuzzy"]
-        Match --> API["/, /api/search/, /api/model-status/, /api/health/"]
+        INIT["AppConfig.ready() Daemon Thread"] --> ENG["MovieRecommender (mmap_mode='r')"]
+        ENG --> MATCH["TitleMatcher (bisect + substring + fuzzy)"]
+        ENG --> LINKS["URL Builders (TMDB, Google, IMDb)"]
+        MATCH --> VIEWS["Views: /, /api/search/, /api/model-status/, /api/health/"]
+        LINKS --> VIEWS
+        VIEWS --> WN["WhiteNoise Static Assets + Glassmorphism UI"]
     end
 
-    Nbr --> IDX
-    Nbr --> SCR
-    Filter --> PQ
-    Filter --> MAP
-    Vec --> CFG
-    Artifacts --> BG
+    S2 --> PQ
+    S2 --> MAP
+    S4 --> CFG
+    S5 --> IDX
+    S5 --> SCR
+    Artifacts --> INIT
 ```
 
 ### Mathematical Formulation
 
-1. **Feature Representation**: For each movie, metadata is concatenated with genres repeated twice (higher thematic weight), keywords, normalised studio and country tokens (e.g., `Warner Bros.` -> `warnerbros`), plot overview, and tagline. Tokens are lowercased, cleaned, and stemmed with NLTK's `SnowballStemmer` (cached with `functools.lru_cache`).
-2. **TF-IDF (1,2-gram, sublinear TF)**:
+1. **Feature Document**: Concatenates genres twice (higher weight), keywords, normalised studio tokens, normalised country tokens, normalised director tokens, normalised cast tokens, plot overview, and tagline (for example, `Warner Bros.` becomes `warnerbros`, `Christopher Nolan` becomes `christophernolan`, and `Sci-Fi` is canonicalised to `science fiction`). Tokens are lowercased, stripped of punctuation, and stemmed with NLTK `SnowballStemmer("english")` (cached with `functools.lru_cache(maxsize=65536)`).
+2. **TF-IDF Vectorisation**: Uses `TfidfVectorizer(ngram_range=(1, 2), max_features=15000, stop_words="english", sublinear_tf=True, min_df=2, dtype=np.float32)`:
    $$\text{tfidf}(t, d) = \bigl(1 + \log \text{tf}(t, d)\bigr) \cdot \log \frac{1 + N}{1 + \text{df}(t)}$$
-3. **Dimensionality Reduction (`TruncatedSVD`)**: Reduces sparse TF-IDF vectors into a compact dense latent space (up to 500 dimensions, capped for small corpora).
-4. **Cosine Similarity on L2-Normalised Vectors**: After applying `Normalizer`, each vector satisfies $\|\mathbf{u}\|_2 = 1$, so cosine similarity simplifies to a matrix dot product:
+3. **Dimensionality Reduction and Normalisation**: Applies `TruncatedSVD(n_components=min(500, n_features - 1, n_samples - 1), random_state=42)` followed by L2 `Normalizer(copy=False)`. For unit-length vectors, cosine similarity reduces to a matrix dot product:
    $$\cos(\mathbf{u}, \mathbf{v}) = \frac{\mathbf{u} \cdot \mathbf{v}}{\|\mathbf{u}\|_2 \|\mathbf{v}\|_2} = \mathbf{u} \cdot \mathbf{v}$$
+4. **Chunked Top-K Selection**: Multiplies blocks of 1,024 query rows against the transposed reduced matrix, masks self-similarity with `-np.inf`, selects top-K indices in linear time with `np.argpartition`, sorts only the retained K candidates descending, clamps scores to `[-1.0, 1.0]`, and writes `int32` indices and `float32` scores.
 
-### Why Chunked Computation and Memory Mapping Matter
+---
 
-- **Chunking (1,024-row blocks)**: Computing a full $N \times N$ similarity matrix for 100,000 films requires ~40 GB of float32 RAM. Processing 1,024 query rows at a time and extracting only the top 50 neighbours via `np.argpartition` reduces peak memory to a few hundred megabytes.
-- **Memory Mapping (`mmap_mode="r"`)**: At serving time, `neighbors_idx.npy` and `neighbors_scores.npy` are memory-mapped read-only so the OS pages only required slices into RAM, keeping startup fast and memory overhead minimal.
+## Technology Stack
 
-## Tech Stack
+| Category | Technology | Version (Pinned) | Purpose |
+| --- | --- | --- | --- |
+| Web Framework | Django | `6.1.4` | Routing, views, templates, CSRF, error handling |
+| WSGI Server | Gunicorn | `27.0.1` | Production serving (`1 worker, 4 threads`) |
+| Static Assets | WhiteNoise | `6.12.0` | Compressed manifest static file serving |
+| ML / NLP | scikit-learn | `1.10.0` | `TfidfVectorizer`, `TruncatedSVD`, `Normalizer` |
+| Stemming | NLTK | `3.10.4` | `SnowballStemmer` (English, no corpus download required) |
+| Numerical Arrays | NumPy | `2.5.5` | Chunked similarity math and read-only `memmap` arrays |
+| Tabular Data | pandas | `3.1.2` | CSV ingestion, filtering, metadata preparation |
+| Columnar Storage | PyArrow | `26.0.1` | Snappy-compressed Parquet serialisation |
+| Env Config | python-dotenv | `1.2.4` | Local `.env` loading |
+| Testing | pytest, pytest-django | `9.2.0`, `4.14.0` | Unit and integration test suite |
+| Linting | ruff | `0.17.8` | Static code analysis and style checks |
+| Frontend | Django Templates, Vanilla JS, CSS | — | Glassmorphism UI, accessible autocomplete, responsive grid |
 
-| Layer | Technology |
-| --- | --- |
-| Backend | Django, Gunicorn (`1 worker, 4 threads`), WhiteNoise |
-| ML / NLP | scikit-learn (`TfidfVectorizer`, `TruncatedSVD`, `Normalizer`), NLTK (`SnowballStemmer`) |
-| Data / Storage | NumPy (`mmap_mode="r"`), pandas, PyArrow (Parquet, snappy) |
-| Frontend | Django templates, vanilla JavaScript, custom CSS (Inter font, inline SVG icons) |
-| Testing & Quality | pytest, pytest-django, ruff |
-| Deployment | Docker (multi-stage non-root), Render (`render.yaml`), Heroku (`Procfile`) |
+---
 
-## Dataset Source and Attribution
-
-The training pipeline accepts any TMDB-shaped CSV (for example, the Kaggle TMDB Movies Dataset containing columns such as `title`, `overview`, `genres`, `keywords`, `production_companies`, `production_countries`, `vote_average`, `vote_count`, `release_date`, `status`, `tagline`, `poster_path`, and `imdb_id`). Column aliases are centralised in `training/columns.py`.
-
-> **Sample Dataset Notice**: The committed `demo_model/` artifacts in this repository were trained on `data/sample/combined_movies.csv` (604 raw rows, **600 movies** after filtering), combining the synthetic sample dataset `data/sample/tmdb_sample.csv`, the user-provided 111-movie catalog `data/sample/user_movies_111.csv`, and 187 curated South Indian films across `data/sample/south_indian_movies.csv` and `data/sample/south_indian_movies_extra.csv` (Tamil, Telugu, Malayalam, and Kannada). Before deploying to production with full TMDB poster URLs and vote counts, download the full TMDB CSV into `data/raw/` and rebuild `demo_model/`.
-
-**TMDB Attribution**: This product uses the TMDB API but is not endorsed or certified by TMDB.
-
-## Project Structure
+## Project Directory Structure
 
 ```text
-movie-recommender/
-├── manage.py
-├── requirements.txt
-├── pyproject.toml
-├── Procfile
-├── Dockerfile
-├── render.yaml
-├── runtime.txt
-├── .env.example
-├── .gitignore
-├── README.md
-├── LICENSE
+movie-recommendation-system/
+├── manage.py                       # Django CLI entry point
+├── requirements.txt                # Pinned Python dependencies
+├── pyproject.toml                  # Project metadata, pytest, and ruff configuration
+├── Dockerfile                      # Multi-stage slim runtime image (non-root user)
+├── Procfile                        # Heroku/Render Gunicorn start command
+├── render.yaml                     # Render blueprint specification
+├── runtime.txt                     # Target Python runtime for PaaS deployment
+├── .env.example                    # Environment variable template
+├── .dockerignore                   # Docker build context exclusions
+├── .gitignore                      # Excludes .env, .venv, staticfiles, *.pkl, data/raw/*
+├── LICENSE                         # MIT License
+├── README.md                       # Project documentation
 ├── config/
-│   ├── settings.py
-│   ├── urls.py
-│   └── wsgi.py
+│   ├── __init__.py
+│   ├── settings.py                 # Environment-driven Django settings & logging
+│   ├── urls.py                     # Root URL routing & 404/500 handlers
+│   └── wsgi.py                     # Gunicorn WSGI application
 ├── recommender/
-│   ├── apps.py
-│   ├── engine.py
-│   ├── matching.py
-│   ├── links.py
-│   ├── views.py
-│   ├── urls.py
-│   ├── exceptions.py
+│   ├── __init__.py
+│   ├── apps.py                     # Background model loader launch with safety guards
+│   ├── engine.py                   # MovieRecommender, ModelStatus, singleton accessors
+│   ├── exceptions.py               # Typed recommender exception hierarchy
+│   ├── links.py                    # TMDB poster, Google, and IMDb URL builders
+│   ├── matching.py                 # Exact/prefix/substring autocomplete & guarded fuzzy match
+│   ├── urls.py                     # Application routes
+│   ├── views.py                    # HTML/JSON views & health/status/search endpoints
 │   ├── templates/recommender/
+│   │   ├── base.html               # Base layout with cinematic background layer
+│   │   ├── index.html              # Home hero, search bar, loading bar, collection cards
+│   │   └── partials/
+│   │       ├── _results.html       # Results banner, metadata, did-you-mean, grid
+│   │       └── _movie_card.html    # Individual movie card partial
 │   └── static/recommender/
+│       ├── css/styles.css          # Glassmorphism design system & responsive breakpoints
+│       ├── js/app.js               # Status polling, autocomplete, keyboard nav, alert reset
+│       └── img/
+│           ├── cinema-bg.jpg       # Background visual asset
+│           └── placeholder-poster.svg  # Fallback SVG poster
 ├── training/
-│   ├── train.py
-│   ├── columns.py
-│   ├── features.py
-│   ├── neighbours.py
-│   ├── evaluate.py
-│   └── generate_sample.py
-├── demo_model/
-├── data/{raw,sample}/
-├── tests/
-└── docs/screenshots/
+│   ├── __init__.py
+│   ├── columns.py                  # Centralised CSV column alias map & defaults
+│   ├── features.py                 # List parsing, entity normalisation, stemming
+│   ├── neighbours.py               # Chunked cosine top-k computation
+│   ├── train.py                    # 5-stage offline training CLI
+│   ├── evaluate.py                 # Offline evaluation & qualitative sanity checks
+│   ├── generate_sample.py          # Generates synthetic TMDB-shaped base CSV (332 rows)
+│   ├── generate_south_extra.py     # Generates 145 additional South Indian film records
+│   └── merge_user_movies.py        # Merges supplemental CSVs into combined_movies.csv
+├── demo_model/                     # Prebuilt serving artifacts (328 KB committed)
+│   ├── config.json
+│   ├── eval.json
+│   ├── movie_metadata.parquet
+│   ├── neighbors_idx.npy
+│   ├── neighbors_scores.npy
+│   └── title_to_idx.json
+├── data/
+│   ├── raw/                        # Place external TMDB CSVs here (git-ignored)
+│   └── sample/
+│       ├── tmdb_sample.csv         # 332 rows (base sample + 4 filter edge-case rows)
+│       ├── user_movies_111.csv     # 111 curated international & Indian films
+│       ├── south_indian_movies.csv # 42 curated South Indian films
+│       ├── south_indian_movies_extra.csv  # 145 curated South Indian films
+│       └── combined_movies.csv     # 604 merged raw rows (600 after filtering)
+├── docs/
+│   └── screenshots/                # Reserved for application screenshots
+└── tests/
+    ├── __init__.py
+    ├── conftest.py
+    ├── test_features.py
+    ├── test_filter.py
+    ├── test_model_loading.py
+    ├── test_neighbours.py
+    ├── test_recommender.py
+    └── test_views.py
 ```
 
-## Quick Start
+---
 
-The precomputed `demo_model/` artifacts are committed to the repository, so a fresh clone runs immediately with no training step required:
+## Installation and Setup
+
+### Prerequisites
+- Python `3.11+` (local environment pinned against Python `3.14` binary wheels; adjust versions or `runtime.txt` if deploying on Python `3.12`)
+- `git`
+
+### Local Setup
 
 ```bash
 git clone https://github.com/sriramprasath1209/movie-recommendation-system.git
@@ -146,54 +228,114 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py collectstatic --noinput
+```
+
+No database migration step is required because the application is stateless (`DATABASES = {}`).
+
+---
+
+## Environment Configuration
+
+All runtime settings are loaded from environment variables (or a local `.env` file via `python-dotenv`). Copy `.env.example` to `.env` when configuring custom values:
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `SECRET_KEY` | Yes when `DEBUG=False` | Ephemeral per-process key in `DEBUG=True` | Django cryptographic signing key; raises `ImproperlyConfigured` if unset in production. |
+| `DEBUG` | No | `True` | Enables debug mode locally. Must be `False` in production. |
+| `ALLOWED_HOSTS` | No | `localhost,127.0.0.1,testserver` | Comma-separated permitted hostnames. |
+| `MODEL_DIR` | No | `demo_model` | Path to the directory containing model artifacts (relative to project root or absolute). |
+| `CSRF_TRUSTED_ORIGINS` | No | Empty | Comma-separated trusted origins for HTTPS form submissions in production. |
+| `LOG_LEVEL` | No | `INFO` | Logging verbosity for root and `recommender` loggers. |
+| `DJANGO_LOG_LEVEL` | No | `INFO` | Logging verbosity for Django framework loggers. |
+| `DISABLE_AUTO_MODEL_LOAD` | No | Unset | Set to `1` / `true` to skip automatic background loading on startup. |
+
+Generate a production `SECRET_KEY`:
+
+```bash
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+---
+
+## Running the Application
+
+### Development Server
+
+```bash
 python manage.py runserver
 ```
 
-Visit `http://127.0.0.1:8000/`.
-
-To run with the production WSGI server locally:
+Open `http://127.0.0.1:8000/`. To run on an alternate port (for example, alongside another local service on port `8000`):
 
 ```bash
+python manage.py runserver 8001
+```
+
+### Production WSGI Server (Gunicorn)
+
+Use a single worker with multiple threads so the memory-mapped model singleton is shared cleanly across concurrent requests:
+
+```bash
+DEBUG=False \
+SECRET_KEY="replace-with-generated-key" \
+ALLOWED_HOSTS="127.0.0.1,localhost" \
 gunicorn config.wsgi --workers 1 --threads 4 --bind 127.0.0.1:8000
 ```
 
-## Retraining on the Full TMDB Dataset
+---
 
-1. Download a TMDB Movies CSV from Kaggle (requires login) and place it in `data/raw/`.
-2. Run the 5-stage offline training pipeline:
+## Application Workflow
 
-```bash
-python training/train.py \
-  --csv data/raw/tmdb_movies.csv \
-  --min-votes high \
-  --max-features 15000 \
-  --output models/mine
+```mermaid
+sequenceDiagram
+    participant U as Browser / Client
+    participant D as Django View
+    participant M as MovieRecommender
+    participant T as TitleMatcher
+
+    Note over D,M: On startup, AppConfig.ready() loads artifacts in a daemon thread
+    U->>D: GET /api/model-status/ (polling while loading)
+    D->>M: get_status()
+    M-->>D: {status: "loading"|"ready"|"error", progress, movies, message}
+    D-->>U: 200 OK JSON
+
+    U->>D: GET /api/search/?q=spirit (250 ms debounce)
+    D->>M: search_titles("spirit", limit=8)
+    M->>T: search("spirit") [exact -> prefix -> substring]
+    T-->>M: Ordered matches
+    M-->>D: Suggestions JSON (or 503 if loading)
+    D-->>U: 200 OK JSON
+
+    U->>D: POST / (title="Spirited Away") or GET /?q=Spirited+Away&format=json
+    D->>M: recommend("Spirited Away", n=15)
+    M->>T: resolve("Spirited Away") [exact -> prefix -> substring -> guarded fuzzy]
+    T-->>M: MatchResult(idx, matched_title, match_type, alternatives)
+    M->>M: Slice mmap neighbors_idx[idx, :15] & neighbors_scores[idx, :15]
+    M-->>D: Query movie + 15 ranked recommendations with external URLs
+    D-->>U: 200 OK HTML or JSON (400 / 404 / 503 on error)
 ```
 
-Available `--min-votes` presets: `low` (5 votes), `medium` (50 votes), `high` (500 votes, default).
+---
 
-3. Evaluate the newly trained model:
+## API Documentation
 
-```bash
-python training/evaluate.py --model-dir models/mine --sample-size 200
-```
-
-4. Serve the custom model via `MODEL_DIR`:
-
-```bash
-MODEL_DIR=models/mine python manage.py runserver
-```
-
-Retraining-only pickle artifacts (`tfidf_vectorizer.pkl`, `svd_model.pkl`) are written for reproducibility and are git-ignored; the web application never loads them.
-
-## API Reference
+| Method | Endpoint | Purpose | Success | Error Statuses |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/health/` | Lightweight container/PaaS health probe | `200` | — |
+| `GET` | `/api/model-status/` | Background model loading state and progress | `200` | — |
+| `GET` | `/api/search/?q=<query>` | Live autocomplete suggestions (up to 8) | `200` | `500`, `503` |
+| `GET` / `POST` | `/` | Home UI, recommendation HTML, or JSON (`?format=json` or `Accept: application/json`) | `200` | `400`, `404`, `500`, `503` |
 
 ### `GET /api/health/`
 ```json
 {
   "status": "ok",
   "model_status": "ready",
-  "movies": 328
+  "movies": 600
 }
 ```
 
@@ -202,13 +344,13 @@ Retraining-only pickle artifacts (`tfidf_vectorizer.pkl`, `svd_model.pkl`) are w
 {
   "status": "ready",
   "progress": 100,
-  "movies": 328,
-  "message": "Ready (328 movies loaded in 34 ms)."
+  "movies": 600,
+  "message": "Ready (600 movies loaded in 35 ms)."
 }
 ```
 
 ### `GET /api/search/?q=spirit`
-Returns up to 8 autocomplete suggestions (HTTP `503` while the model is still loading).
+Returns exact, prefix, and substring matches only (returns an empty `results` array when no matching title exists; returns HTTP `503` with `"error": "model_loading"` during cold start).
 ```json
 {
   "query": "spirit",
@@ -224,106 +366,299 @@ Returns up to 8 autocomplete suggestions (HTTP `503` while the model is still lo
 }
 ```
 
-### `GET /?q=Spirited+Away&format=json` (or `Accept: application/json`)
-Returns the matched query film metadata and 15 ranked recommendations (HTTP `404` when not found, `400` when shorter than 2 characters, `503` while loading).
-
+### `GET /?q=Spirited+Away&format=json`
+Returns matched movie metadata and 15 ranked neighbours. Additional entries in `recommendations` follow the identical object schema (`rank` `1` through `15`).
 ```json
 {
   "query": "Spirited Away",
   "matched_title": "Spirited Away",
   "match_type": "exact",
   "did_you_mean": [],
+  "query_movie": {
+    "title": "Spirited Away",
+    "year": 2001,
+    "rating": 8.5,
+    "vote_count": 16200,
+    "genres": ["Animation", "Family", "Fantasy"],
+    "genres_display": "Animation, Family, Fantasy",
+    "studios": ["Studio Ghibli"],
+    "studios_display": "Studio Ghibli",
+    "directors": ["Hayao Miyazaki"],
+    "director_display": "Hayao Miyazaki",
+    "cast": ["Rumi Hiiragi", "Miyu Irino", "Mari Natsuki"],
+    "cast_display": "Rumi Hiiragi, Miyu Irino, Mari Natsuki",
+    "overview": "A young girl wanders into a world ruled by gods, witches, and spirits where humans are changed into beasts and must work in a bathhouse to save her parents.",
+    "poster_url": "/static/recommender/img/placeholder-poster.svg",
+    "google_url": "https://www.google.com/search?q=Spirited+Away+2001+movie",
+    "imdb_url": "https://www.imdb.com/title/tt0245429/",
+    "has_poster": false,
+    "has_imdb_id": true
+  },
   "count": 15,
   "recommendations": [
     {
-      "rank": 1,
-      "title": "Kiki's Delivery Service",
-      "year": 1989,
-      "rating": 7.8,
-      "vote_count": 3950,
+      "title": "My Neighbor Totoro",
+      "year": 1988,
+      "rating": 8.1,
+      "vote_count": 7800,
       "genres": ["Animation", "Family", "Fantasy"],
-      "similarity": 58.8,
-      "similarity_int": 59,
+      "genres_display": "Animation, Family, Fantasy",
+      "studios": ["Studio Ghibli"],
+      "studios_display": "Studio Ghibli",
+      "directors": ["Hayao Miyazaki"],
+      "director_display": "Hayao Miyazaki",
+      "cast": ["Noriko Hidaka", "Chika Sakamoto", "Shigesato Itoi"],
+      "cast_display": "Noriko Hidaka, Chika Sakamoto, Shigesato Itoi",
+      "overview": "Two sisters move to the country with their father to be closer to their hospitalized mother and discover the surrounding forest is inhabited by friendly spirits.",
       "poster_url": "/static/recommender/img/placeholder-poster.svg",
-      "google_url": "https://www.google.com/search?q=Kiki%27s+Delivery+Service+1989+movie",
-      "imdb_url": "https://www.imdb.com/title/tt0097814/"
+      "google_url": "https://www.google.com/search?q=My+Neighbor+Totoro+1988+movie",
+      "imdb_url": "https://www.imdb.com/title/tt0096283/",
+      "has_poster": false,
+      "has_imdb_id": true,
+      "rank": 1,
+      "similarity_raw": 0.4668,
+      "similarity": 46.7,
+      "similarity_int": 47
     }
   ]
 }
 ```
 
-## Evaluation Results
+### Error Response Format
+| HTTP Status | `error` Code | Condition |
+| --- | --- | --- |
+| `400` | `invalid_query` | Query is shorter than 2 characters |
+| `404` | `movie_not_found` | No movie matched the query (includes `suggestions` array when relevant) |
+| `404` | `not_found` | Unknown API route |
+| `500` | `internal_error` | Unexpected server exception (details logged server-side) |
+| `503` | `model_loading` | Background artifact loading is still in progress |
+| `503` | `model_error` | `MODEL_DIR` is missing, incomplete, or failed validation |
 
-Evaluated via `training/evaluate.py` on `demo_model/` (`combined_tmdb_600`, 600 movies, random sample `n = 300`):
+---
 
-| Metric | Score |
+## Data Storage and Artifact Design
+
+This application intentionally omits a traditional relational database in favour of immutable, precomputed files stored inside `MODEL_DIR` (default `demo_model/`).
+
+### Serving Artifacts (`demo_model/`, 328 KB total)
+
+| File | Disk Size | Format / Dtype | Description |
+| --- | --- | --- | --- |
+| `movie_metadata.parquet` | `64 KB` | Parquet (snappy) | Movie metadata table (600 rows) |
+| `neighbors_idx.npy` | `120 KB` | NumPy `int32` `(600, 50)` | Precomputed top-50 neighbour row indices (mmap read-only) |
+| `neighbors_scores.npy` | `120 KB` | NumPy `float32` `(600, 50)` | Cosine similarity scores sorted descending (mmap read-only) |
+| `title_to_idx.json` | `16 KB` | JSON object | Lowercase title to row index map |
+| `config.json` | `4 KB` | JSON object | Artifact dimensions, hyperparameters, dataset label, build timestamp |
+| `eval.json` | `4 KB` | JSON object | Offline evaluation metrics and qualitative sanity checks |
+
+### `movie_metadata.parquet` Schema
+
+| Column | Dtype | Notes |
+| --- | --- | --- |
+| `title` | `str` | Display title |
+| `year` | `int32` | Release year |
+| `genres` | `str` | Comma-separated genre names |
+| `studios` | `str` | Comma-separated studio names (empty when unavailable) |
+| `director` | `str` | Comma-separated director names (populated for 298 records) |
+| `cast` | `str` | Comma-separated lead cast names (populated for 298 records) |
+| `rating` | `float32` | Average rating (`0.0` for unrated records) |
+| `vote_count` | `int32` | Vote count (`0` for unrated records) |
+| `poster_path` | `str` | TMDB relative poster path (empty in sample catalog) |
+| `imdb_id` | `str` | IMDb identifier (`tt...`; populated for 40 records) |
+| `overview` | `str` | Plot synopsis |
+
+### Retraining-Only Artifacts (Git-Ignored)
+`tfidf_vectorizer.pkl` and `svd_model.pkl` are written by `training/train.py` for offline reproducibility, ignored by `.gitignore`, and never loaded by Django.
+
+### Sample Catalog Composition (`data/sample/combined_movies.csv`)
+- `tmdb_sample.csv` (332 rows): synthetic base dataset with 4 intentionally invalid rows to validate filtering rules.
+- `user_movies_111.csv` (111 rows): curated international and Indian titles (26 overlap/enriched with director, cast, and keywords; 85 added).
+- `south_indian_movies.csv` (42 rows) and `south_indian_movies_extra.csv` (145 rows): curated Tamil, Telugu, Malayalam, and Kannada titles.
+- After filtering and case-insensitive deduplication: **600 unique movies** (328 with ratings, 272 honestly stored as unrated `0.0` / `0` without fabricated scores).
+
+**Dataset Attribution**: This product uses the TMDB API format/metadata conventions but is not endorsed or certified by TMDB. To train on a real full TMDB Movies CSV (obtainable from Kaggle after login), place it in `data/raw/` and run the retraining workflow below.
+
+---
+
+## Screenshots and Visual Assets
+
+No rendered browser screenshots are currently committed in `docs/screenshots/`. Static visual assets included in the repository:
+- `recommender/static/recommender/img/cinema-bg.jpg`: steel-blue glassmorphism backdrop image
+- `recommender/static/recommender/img/placeholder-poster.svg`: fallback poster rendered whenever `poster_path` is empty or fails to load
+
+---
+
+## Usage Instructions
+
+### Searching Movies in the Web UI
+1. Open `http://127.0.0.1:8000/`.
+2. Wait briefly if the model-loading progress bar is visible (local startup typically completes in under 50 ms on the 600-movie index).
+3. Begin typing a title (for example, `Spirited Away`, `Inception`, `Vikram`, `RRR`, `Drishyam`, `K.G.F: Chapter 1`, `Ponniyin Selvan: I`, or `Maanadu`).
+4. Navigate autocomplete suggestions with `ArrowUp` / `ArrowDown` and press `Enter`, or submit directly with the arrow button.
+5. Minor typos with matching opening prefixes or high similarity (such as `incepshun` -> `Inception` or `vikrm` -> `Vikram`) are resolved automatically with a "Did you mean" bar. Missing titles display a warning alert that automatically clears when the search box is edited or emptied.
+6. Each result card displays rank, match percentage, genres, overview snippet, similarity bar, rating/vote count (or director when unrated), and `Google` / `IMDb` links.
+
+### Retraining on a Custom TMDB-Shaped CSV
+
+```bash
+python training/train.py \
+  --csv data/raw/tmdb_movies.csv \
+  --min-votes high \
+  --max-features 15000 \
+  --svd-components 500 \
+  --top-k 50 \
+  --chunk-size 1024 \
+  --dataset-label tmdb_full \
+  --output models/custom
+```
+
+CLI options:
+- `--min-votes`: `low` (`5`), `medium` (`50`), or `high` (`500`, default).
+- `--include-unvoted`: retain rows with `vote_count == 0` when ingesting curated lists lacking vote counts.
+- `--output`: target artifact directory (default `demo_model`).
+
+Evaluate and serve the custom model:
+
+```bash
+python training/evaluate.py --model-dir models/custom --sample-size 300
+MODEL_DIR=models/custom python manage.py runserver
+```
+
+To regenerate the merged 600-movie sample catalog from scratch:
+
+```bash
+python training/generate_sample.py
+python training/generate_south_extra.py
+python training/merge_user_movies.py
+python training/train.py \
+  --csv data/sample/combined_movies.csv \
+  --min-votes high \
+  --include-unvoted \
+  --output demo_model \
+  --dataset-label combined_tmdb_600
+```
+
+---
+
+## Evaluation Metrics
+
+Computed by `training/evaluate.py` and recorded in `demo_model/eval.json` (`dataset_label = "combined_tmdb_600"`, `movie_count = 600`, random sample `n = 300`, `seed = 42`):
+
+| Metric | Value |
 | --- | --- |
-| Genre-overlap Precision@5 | 0.9980 |
-| Genre-overlap Precision@10 | 0.9953 |
-| Genre-overlap Precision@15 | 0.9893 |
-| Mean Jaccard Genre Similarity@15 | 0.6892 |
-| Intra-list Diversity@15 | 0.4163 |
-| Catalog Coverage@15 | 0.9967 |
+| Genre-overlap Precision@5 | `0.9980` |
+| Genre-overlap Precision@10 | `0.9953` |
+| Genre-overlap Precision@15 | `0.9893` |
+| Mean Jaccard Genre Similarity@15 | `0.6892` |
+| Intra-list Diversity@15 | `0.4163` |
+| Catalog Coverage@15 | `0.9967` |
 
-Full output including qualitative top-5 sanity checks is stored in `demo_model/eval.json`.
+Qualitative top-5 sanity checks from `demo_model/eval.json`:
 
-> Note: Metrics above reflect the 600-movie combined sample catalog (`tmdb_sample.csv` + `user_movies_111.csv` + `south_indian_movies.csv` + `south_indian_movies_extra.csv`). Expect lower precision and broader diversity scores on the full Kaggle TMDB dataset.
+| Query | Top 5 Neighbours (Cosine Score) |
+| --- | --- |
+| `Spirited Away` | `My Neighbor Totoro` (`0.4668`), `Kiki's Delivery Service` (`0.4508`), `Ponyo` (`0.4084`), `The Secret World of Arrietty` (`0.3764`), `Skyward Apprentice` (`0.3733`) |
+| `Inception` | `Interstellar` (`0.2737`), `Terminator 2: Judgment Day` (`0.2425`), `Lucia` (`0.2334`), `Tenet` (`0.2317`), `The Matrix` (`0.2273`) |
+| `The Dark Knight` | `The Prestige` (`0.2657`), `Oppenheimer` (`0.2249`), `Thuppakki` (`0.2235`), `Billa` (`0.2149`), `Inception` (`0.2108`) |
+| `The Godfather` | `GoodFellas` (`0.3479`), `Underworld Ledger` (`0.2043`), `Joji` (`0.1986`), `Léon: The Professional` (`0.1958`), `False Testimony` (`0.1925`) |
 
-## Testing and Linting
+> Metrics above reflect the 600-movie combined sample catalog (`combined_tmdb_600`), where curated entries and genre archetypes are well separated. Metrics will differ on full, noisier TMDB exports.
+
+---
+
+## Testing and Code Quality
+
+Run the automated test suite and linter:
 
 ```bash
 pytest -v
 ruff check .
 ```
 
-The test suite covers feature extraction (2x genre repetition, stemming, entity normalisation, null handling), filtering rules (min-votes presets, released-only, deduplication, malformed CSV rows), chunked vs. brute-force top-k equivalence, matcher ordering, mmap read-only safety, URL builders, view status codes (200/400/404/503), and corrupt/missing `MODEL_DIR` error handling.
+Test coverage across `tests/` (20 tests):
+- `test_features.py` (4 tests): JSON/Python-literal/pipe/CSV/null list parsing, multi-word entity normalisation, Snowball stemming, and 2x genre weighting with director/cast tokens.
+- `test_filter.py` (2 tests): released-only filtering, min-vote tier presets, case-insensitive deduplication keeping highest votes, and malformed CSV row skipping.
+- `test_model_loading.py` (4 tests): clear `ModelLoadError` diagnostics for missing `MODEL_DIR`, incomplete artifact directories, corrupt `config.json`, and shape mismatches.
+- `test_neighbours.py` (1 test): equivalence of chunked top-K against brute-force cosine similarity, self-exclusion, descending sort order, `[-1, 1]` bounds, and `int32`/`float32` dtypes.
+- `test_recommender.py` (6 tests): exact/prefix/substring/fuzzy ordering, case-insensitivity, 15-item responses, false-positive fuzzy rejection (`patasu`), read-only `memmap` flags, and URL builders.
+- `test_views.py` (3 tests): HTML and JSON responses on `/`, `/api/search/`, `/api/model-status/`, `/api/health/`, HTTP `503` while loading, HTTP `400` on too-short queries, and HTTP `404` on unknown titles.
+
+---
 
 ## Deployment
 
 ### Render
-The included `render.yaml` blueprint configures:
+`render.yaml` defines a complete blueprint:
 - **Build Command**: `pip install -r requirements.txt && python manage.py collectstatic --noinput`
 - **Start Command**: `gunicorn config.wsgi --workers 1 --threads 4 --bind 0.0.0.0:$PORT`
 - **Health Check Path**: `/api/health/`
-- **Environment Variables**: `SECRET_KEY` (generated), `DEBUG=False`, `ALLOWED_HOSTS=.onrender.com`, `MODEL_DIR=demo_model`
+- **Environment Variables**: `DEBUG=False`, auto-generated `SECRET_KEY`, `ALLOWED_HOSTS=.onrender.com`, `MODEL_DIR=demo_model`, `PYTHON_VERSION=3.12.8`
 
 ### Heroku
+Uses `Procfile` and `runtime.txt`:
+
 ```bash
-heroku create your-app-name
-heroku config:set DEBUG=False SECRET_KEY="$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')" ALLOWED_HOSTS=".herokuapp.com" MODEL_DIR="demo_model"
+heroku create <your-app-name>
+heroku config:set DEBUG=False SECRET_KEY="<generated-key>" ALLOWED_HOSTS=".herokuapp.com" MODEL_DIR="demo_model"
 git push heroku main
 ```
 
 ### Docker
+`Dockerfile` uses a multi-stage `python:3.12-slim` build, runs `collectstatic` at build time, executes as non-root user `appuser`, exposes port `8000`, and defines a `HEALTHCHECK` against `/api/health/`:
+
 ```bash
 docker build -t movie-recommender .
-docker run -p 8000:8000 -e SECRET_KEY="replace-with-random-key" -e ALLOWED_HOSTS="localhost,127.0.0.1" movie-recommender
+docker run -p 8000:8000 \
+  -e SECRET_KEY="replace-with-generated-key" \
+  -e ALLOWED_HOSTS="localhost,127.0.0.1" \
+  movie-recommender
 ```
 
-### Pre-Deployment Checklist
-- No secrets committed (`.env` ignored, `.env.example` updated)
-- `DEBUG=False` and explicit `ALLOWED_HOSTS` configured in host environment
-- `demo_model/` committed and compact (under 30 MB)
-- Verified `collectstatic --noinput` and Gunicorn (`1 worker, 4 threads`)
-- Rebuilt `demo_model/` from full TMDB CSV for public portfolio deployment
+> Note: Neither Docker build execution nor cloud deployment has been executed in this repository's local verification environment; verify both on your target host before publishing a live URL. Also confirm `requirements.txt` wheel availability if deploying on Python `3.12`.
 
-## Git Workflow Commands
+---
 
-```bash
-git init
-git add .
-git commit -m "feat: implement content-based movie recommendation system"
-git branch -M main
-git remote add origin https://github.com/sriramprasath1209/movie-recommendation-system.git
-git push -u origin main
-```
+## Security Considerations
 
-## Limitations and Future Work
+- **No Hardcoded Secrets**: `SECRET_KEY` is read strictly from environment variables. Starting with `DEBUG=False` and no `SECRET_KEY` raises `ImproperlyConfigured`; `DEBUG=True` generates an ephemeral key per process and logs a warning.
+- **Production Hardening (`DEBUG=False`)**: Enables `SECURE_CONTENT_TYPE_NOSNIFF`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`, `X_FRAME_OPTIONS="DENY"`, and `SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https")`. Configure `SECURE_SSL_REDIRECT` and `SECURE_HSTS_SECONDS` at your reverse proxy or load balancer once HTTPS is confirmed.
+- **No Unsafe Deserialisation at Serving Time**: Pickle files (`*.pkl`) are never loaded by the web application; serving loads only JSON, snappy Parquet, and memory-mapped NumPy numeric arrays validated against `config.json`.
+- **Safe External Links & CSRF Protection**: Form submissions are protected by Django's `CsrfViewMiddleware`. All outbound Google and IMDb links use `target="_blank" rel="noopener noreferrer"`.
+- **Container Isolation**: The Docker runtime image runs as an unprivileged system user (`appuser`) and excludes `.env`, raw datasets, and retraining pickles via `.dockerignore`.
+- **Safe Error Handling**: Internal exception details are written only to server logs; API and HTML responses never leak tracebacks.
 
-- **Content-only signal**: Does not incorporate individual user watch histories or ratings (hybrid collaborative filtering with MovieLens could improve personalisation).
-- **Bag-of-n-grams semantics**: TF-IDF + SVD captures lexical overlap well, though dense transformer embeddings (e.g., sentence-transformers) can better capture subtle thematic similarity.
-- **No persistent user profiles**: Adding optional saved lists and feedback loops would enable session-aware recommendations.
-- **Response caching**: Adding LRU/Redis caching on popular queries would further reduce latency under high traffic.
+---
+
+## Future Enhancements
+
+The following capabilities are **planned** and not yet implemented:
+- Rebuild `demo_model/` from the full Kaggle TMDB Movies CSV to populate real TMDB poster paths, vote counts, and IMDb IDs across thousands of films.
+- Add dense semantic embeddings (for example, sentence-transformers) alongside TF-IDF + SVD to capture deeper plot similarity.
+- Explore hybrid collaborative filtering using public rating datasets (such as MovieLens).
+- Add response caching (for example, in-memory LRU or Redis) for repeated popular queries under higher concurrency.
+- Add real browser UI screenshots to `docs/screenshots/` and a CI workflow running `pytest` and `ruff check .` on pull requests.
+
+---
+
+## Contribution Guidelines
+
+1. Fork the repository and create a feature branch from `main`.
+2. Keep changes focused, modular, type-hinted, and aligned with existing conventions (`ruff` line length `100`).
+3. Add or update unit/integration tests under `tests/` for behavioural changes.
+4. Run both checks before opening a pull request:
+   ```bash
+   pytest -v
+   ruff check .
+   ```
+5. Do not commit secrets (`.env`), virtual environments, large raw datasets (`data/raw/`), or retraining pickle artifacts (`*.pkl`).
+
+---
+
+## License
+
+This project is licensed under the **MIT License**. See [LICENSE](LICENSE) for full details.
+
+---
 
 ## Author
 
@@ -331,4 +666,4 @@ git push -u origin main
 - GitHub: [github.com/sriramprasath1209](https://github.com/sriramprasath1209)
 - LinkedIn: [linkedin.com/in/sriramprasath-r-533477358](https://www.linkedin.com/in/sriramprasath-r-533477358)
 
-Built as the third project of the **CodSoft AI Virtual Internship**. Licensed under the [MIT License](LICENSE).
+Developed as the third project of the CodSoft AI Virtual Internship.
